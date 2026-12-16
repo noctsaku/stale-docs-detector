@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stale Docs Detector — release &amp; CI claims checker</title>
+<meta name="description" content="Paste your README and GitHub Actions workflow: find release tags, asset names, Gradle tasks, versions and env vars your docs promise but your repo no longer produces. Runs fully in your browser.">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #0b1220; color: #e6edf7; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 18px 60px; }
+  h1 { font-size: 28px; margin: 0 0 8px; }
+  h1 .accent { color: #5eb1ff; }
+  p.lead { color: #a9bcd4; line-height: 1.55; margin: 0 0 18px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-weight: 600; font-size: 13px; margin: 0 0 6px; color: #c9d9ee; }
+  label span { font-weight: 400; color: #7e93b1; }
+  textarea, input[type="text"] { width: 100%; background: #0f1a2e; border: 1px solid #22385c; border-radius: 10px; color: #e6edf7; padding: 10px 12px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  textarea { min-height: 170px; resize: vertical; }
+  textarea.small { min-height: 92px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 8px; }
+  button { border: 1px solid #2b4a7d; background: #16305a; color: #eaf2ff; padding: 10px 16px; border-radius: 10px; font-size: 14px; cursor: pointer; }
+  button:hover { background: #1c3d72; }
+  button.primary { background: #1f6feb; border-color: #1f6feb; font-weight: 700; }
+  button.primary:hover { background: #2b7bff; }
+  #summary { font-weight: 700; margin: 16px 0 10px; }
+  .finding { border: 1px solid #22385c; border-left: 5px solid #e3b341; border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; background: #0f1a2e; line-height: 1.5; font-size: 14px; }
+  .finding.error { border-left-color: #f85149; }
+  .finding .loc { color: #7e93b1; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+  .finding .rule { font-weight: 700; }
+  .ok { border: 1px solid #1d4d2e; background: #0d2417; border-radius: 10px; padding: 12px; }
+  footer { margin-top: 34px; color: #7e93b1; font-size: 13px; line-height: 1.6; }
+  a { color: #5eb1ff; }
+  code { background: #13233f; padding: 1px 5px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Stale Docs <span class="accent">Detector</span></h1>
+  <p class="lead">Generic docs checkers verify file paths and links. This one checks the claims they miss:
+  <strong>workflow names, release tags and asset filenames, Gradle tasks and versions, branch names,
+  env vars, and repo/Pages URLs</strong> — your docs versus what your repo actually produces.
+  Paste your files below; everything runs locally in this page. Nothing is uploaded.</p>
+
+  <div class="grid">
+    <div>
+      <label for="docs">README / docs (Markdown)</label>
+      <textarea id="docs" spellcheck="false" placeholder="# My App&#10;&#10;Download `MyApp-1.0.apk` from the release..."></textarea>
+    </div>
+    <div>
+      <label for="workflow">GitHub Actions workflow <span>(.github/workflows/*.yml)</span></label>
+      <textarea id="workflow" spellcheck="false" placeholder="name: Release&#10;on:&#10;  push:&#10;    tags: [v*]"></textarea>
+    </div>
+    <div>
+      <label for="gradle">build.gradle(.kts) <span>(optional, for Android version/task checks)</span></label>
+      <textarea id="gradle" class="small" spellcheck="false" placeholder='versionName = "1.2.0"'></textarea>
+    </div>
+    <div>
+      <label for="envexample">.env.example <span>(optional)</span></label>
+      <textarea id="envexample" class="small" spellcheck="false" placeholder="APP_CHANNEL=stable"></textarea>
+      <label for="remote" style="margin-top:12px">Git remote <span>(optional, owner/repo — for URL checks)</span></label>
+      <input type="text" id="remote" placeholder="example/my-app">
+    </div>
+  </div>
+
+  <div class="row">
+    <button class="primary" id="run">Check my docs</button>
+    <button id="sample-stale">Load stale mobile sample</button>
+    <button id="sample-clean">Load clean sample</button>
+  </div>
+
+  <div id="summary" aria-live="polite"></div>
+  <div id="results"></div>
+
+  <footer>
+    Prefer the command line? <code>node stale-docs-detector.mjs &lt;your-repo&gt;</code> — zero dependencies,
+    <code>--json</code> for CI, exit 1 on stale claims. Static parsing only: no doc command is ever executed
+    and secret values are never read. Source and docs:
+    <a href="https://github.com/noctsaku/stale-docs-detector">github.com/noctsaku/stale-docs-detector</a>.
+  </footer>
+</main>
+
+<script>
+// === STALE DOCS CORE START ===
+/*__STALE_DOCS_CORE__*/
+// === STALE DOCS CORE END ===
+
+const $ = (id) => document.getElementById(id);
+
+const STALE_SAMPLE = {
+  docs: `# PeakStrike
+
+![Build](https://github.com/example/peakstrike/actions/workflows/build.yml/badge.svg)
+
+Current version: versionName 1.0.0 (versionCode 10).
+
+## Download
+
+Grab \`PeakStrike-1.0.apk\` from the latest release. A Windows build,
+\`PeakStrike-Setup.exe\`, is attached to every release too.
+
+\`\`\`bash
+gh release download v1.0.0
+git checkout develop
+./gradlew publishRelease
+\`\`\`
+
+Set the \`FIREBASE_API_KEY\` env var before building.
+`,
+  workflow: `name: Release
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      APP_CHANNEL: stable
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./gradlew assembleRelease
+        env:
+          KEYSTORE_PASSWORD: \${{ secrets.KEYSTORE_PASSWORD }}
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: app/build/outputs/apk/release/PeakStrike-*.apk
+`,
+  gradle: `plugins { id("com.android.application") }
+android { defaultConfig { versionCode = 12
+  versionName = "1.2.0" } }
+`,
+  envexample: "APP_CHANNEL=stable\n",
+  remote: "example/peakstrike",
+};
+
+const CLEAN_SAMPLE = {
+  docs: `# PeakStrike
+
+![Release](https://github.com/example/peakstrike/actions/workflows/release.yml/badge.svg)
+
+Current version: versionName 1.2.0 (versionCode 12).
+
+Download \`PeakStrike-1.2.0.apk\` from the release, or:
+
+\`\`\`bash
+gh release download v1.2.0
+git checkout main
+./gradlew assembleRelease
+\`\`\`
+
+Set \`APP_CHANNEL\` and \`KEYSTORE_PASSWORD\` (see .env.example).
+`,
+  workflow: STALE_SAMPLE.workflow,
+  gradle: STALE_SAMPLE.gradle,
+  envexample: "APP_CHANNEL=stable\nKEYSTORE_PASSWORD=\n",
+  remote: "example/peakstrike",
+};
+
+function loadSample(s) {
+  $("docs").value = s.docs;
+  $("workflow").value = s.workflow;
+  $("gradle").value = s.gradle;
+  $("envexample").value = s.envexample;
+  $("remote").value = s.remote;
+  run();
+}
+
+function run() {
+  const remoteRaw = $("remote").value.trim();
+  const gitConfigText = remoteRaw
+    ? `[remote "origin"]\n\turl = ${remoteRaw.includes("github.com") ? remoteRaw : "https://github.com/" + remoteRaw + ".git"}\n`
+    : "";
+  const input = {
+    docs: [{ path: "README.md", text: $("docs").value }],
+    workflows: $("workflow").value.trim() ? [{ path: ".github/workflows/release.yml", text: $("workflow").value }] : [],
+    gradleFiles: $("gradle").value.trim() ? [{ path: "app/build.gradle.kts", text: $("gradle").value }] : [],
+    envExampleText: $("envexample").value || null,
+    packageJsonText: null,
+    gitConfigText,
+    codeTexts: [],
+    existingPaths: [],
+  };
+  const result = StaleDocsCore.analyzeRepo(input);
+  const { findings, summary } = result;
+  $("summary").textContent = `stale-docs-detector v${StaleDocsCore.VERSION} — ${summary.errors} error(s), ${summary.warnings} warning(s)`;
+  const box = $("results");
+  box.innerHTML = "";
+  if (findings.length === 0) {
+    const div = document.createElement("div");
+    div.className = "ok";
+    div.textContent = "✓ No stale release/CI claims found. Your docs match the repo facts checked.";
+    box.appendChild(div);
+    return;
+  }
+  for (const f of findings) {
+    const div = document.createElement("div");
+    div.className = "finding" + (f.severity === "error" ? " error" : "");
+    const loc = f.line > 0 ? `${f.file}:${f.line}` : f.file;
+    div.innerHTML = `<span class="rule">${f.severity === "error" ? "✗" : "!"} ${f.rule}</span> <span class="loc"></span><br><span class="msg"></span>`;
+    div.querySelector(".loc").textContent = loc;
+    div.querySelector(".msg").textContent = f.message;
+    box.appendChild(div);
+  }
+}
+
+$("run").addEventListener("click", run);
+$("sample-stale").addEventListener("click", () => loadSample(STALE_SAMPLE));
+$("sample-clean").addEventListener("click", () => loadSample(CLEAN_SAMPLE));
+loadSample(STALE_SAMPLE);
+</script>
+</body>
+</html>
